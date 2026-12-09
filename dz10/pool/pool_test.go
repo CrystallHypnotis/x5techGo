@@ -152,7 +152,7 @@ func TestValidationAndEmpty(t *testing.T) {
 
 func TestOneWorkerWithoutBuffer(t *testing.T) {
 	wantErr := errors.New("warehouse unavailable")
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, err := Run(ctx, 1, 0, orders(10), func(ctx context.Context, o Order) (string, error) {
 		if o.ID == 3 {
@@ -177,5 +177,68 @@ func TestOneWorkerWithoutBuffer(t *testing.T) {
 			t.Fatalf("bad result: %+v", r)
 		}
 	}
+}
 
+func TestDupID(t *testing.T) {
+	wantErr := errors.New("warehouse unavailable")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := Run(ctx, 1, 0, append(orders(10), Order{ID: 4}), func(ctx context.Context, o Order) (string, error) {
+		if o.ID == 3 {
+			return "", wantErr
+		}
+		return fmt.Sprintf("confirmed-%d", o.ID), nil
+	})
+	if err != nil || len(out) != 11 {
+		t.Fatalf("got %d results, err=%v", len(out), err)
+	}
+	seen := map[int]bool{}
+	dupDetected := false
+
+	for _, r := range out {
+		if r.OrderID < 1 || r.OrderID > 10 || (r.OrderID != 4 && seen[r.OrderID]) {
+			t.Fatalf("unexpected/duplicate result: %+v", r)
+		}
+		if r.OrderID == 4 && seen[r.OrderID] {
+			dupDetected = true
+		}
+
+		seen[r.OrderID] = true
+		if r.OrderID == 3 {
+			if !errors.Is(r.Err, wantErr) {
+				t.Fatalf("lost order error: %v", r.Err)
+			}
+		} else if r.Err != nil || r.Confirmation != fmt.Sprintf("confirmed-%d", r.OrderID) {
+			t.Fatalf("bad result: %+v", r)
+		}
+	}
+	if !dupDetected {
+		t.Fatal("duplicated result was lost")
+	}
+
+}
+
+func TestDeadContext(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := Run(ctx, 1, 0, orders(10), func(ctx context.Context, o Order) (string, error) {
+		if o.ID == 5 {
+			cancel()
+		}
+		return fmt.Sprintf("confirmed-%d", o.ID), nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %d results, err=%v, expected context.Canceled", len(out), err)
+	}
+
+	seen := map[int]bool{}
+	for _, r := range out {
+		if r.OrderID < 1 || r.OrderID > 10 || seen[r.OrderID] {
+			t.Fatalf("unexpected/duplicate result: %+v", r)
+		}
+		seen[r.OrderID] = true
+		if r.Err != nil || r.Confirmation != fmt.Sprintf("confirmed-%d", r.OrderID) {
+			t.Fatalf("bad result: %+v", r)
+		}
+	}
 }
