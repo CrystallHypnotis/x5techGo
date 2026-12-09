@@ -21,12 +21,16 @@ func Run(ctx context.Context, srv *http.Server, listener net.Listener, timeout t
 		ctxShutDown, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 
-		errShutDown := srv.Shutdown(ctxShutDown)
-		if errShutDown != nil {
+		errShutdown := srv.Shutdown(ctxShutDown)
+		if errShutdown != nil {
 			_ = srv.Close()
 		}
-		<-serveDone
-		return errShutDown
+
+		errServe := serveError(<-serveDone)
+		if errShutdown != nil {
+			return errShutdown
+		}
+		return errServe
 	}
 
 	// TODO B: замените немедленное закрытие на Shutdown с отдельным контекстом.

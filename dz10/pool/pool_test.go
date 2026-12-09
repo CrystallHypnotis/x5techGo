@@ -149,3 +149,33 @@ func TestValidationAndEmpty(t *testing.T) {
 		t.Fatalf("empty: %v %v", out, err)
 	}
 }
+
+func TestOneWorkerWithoutBuffer(t *testing.T) {
+	wantErr := errors.New("warehouse unavailable")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
+	defer cancel()
+	out, err := Run(ctx, 1, 0, orders(10), func(ctx context.Context, o Order) (string, error) {
+		if o.ID == 3 {
+			return "", wantErr
+		}
+		return fmt.Sprintf("confirmed-%d", o.ID), nil
+	})
+	if err != nil || len(out) != 10 {
+		t.Fatalf("got %d results, err=%v", len(out), err)
+	}
+	seen := map[int]bool{}
+	for _, r := range out {
+		if r.OrderID < 1 || r.OrderID > 10 || seen[r.OrderID] {
+			t.Fatalf("unexpected/duplicate result: %+v", r)
+		}
+		seen[r.OrderID] = true
+		if r.OrderID == 3 {
+			if !errors.Is(r.Err, wantErr) {
+				t.Fatalf("lost order error: %v", r.Err)
+			}
+		} else if r.Err != nil || r.Confirmation != fmt.Sprintf("confirmed-%d", r.OrderID) {
+			t.Fatalf("bad result: %+v", r)
+		}
+	}
+
+}
