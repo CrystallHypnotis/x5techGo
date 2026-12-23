@@ -67,6 +67,20 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 // @Failure		400	{object} errorResponse
 // @Failure		500	{object} errorResponse
 // @Router		/api/v1/orders [post]
+func contextError(w http.ResponseWriter, r *http.Request) bool {
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		return true
+	}
+	if errors.Is(r.Context().Err(), context.DeadlineExceeded) {
+		writeJSON(w, http.StatusServiceUnavailable, errorResponse{
+			Error: "request timed out",
+			Code:  "DEADLINE_EXCEEDED",
+		})
+		return true
+	}
+	return false
+}
+
 func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 	var input order.CreateOrderInput
 
@@ -80,6 +94,9 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 
 	newOrder, err := h.service.Create(r.Context(), input)
 	if err != nil {
+		if contextError(w, r) {
+			return
+		}
 		if errors.Is(err, order.ErrInvalidOrder) {
 			writeJSON(w, http.StatusBadRequest, errorResponse{
 				Error: "invalid order",
@@ -109,6 +126,9 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getOrdersList(w http.ResponseWriter, r *http.Request) {
 	orders, err := h.service.List(r.Context())
 	if err != nil {
+		if contextError(w, r) {
+			return
+		}
 		h.logger.Error("failed to get orders list", slog.String("error", err.Error()))
 		writeJSON(w, http.StatusInternalServerError, errorResponse{
 			Error: "internal error",
@@ -142,6 +162,9 @@ func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.service.GetByID(r.Context(), id)
 	if err != nil {
+		if contextError(w, r) {
+			return
+		}
 		if errors.Is(err, order.ErrOrderNotFound) {
 			writeJSON(w, http.StatusNotFound, errorResponse{
 				Error: "order not found",
@@ -195,6 +218,9 @@ func (h *Handler) updateOrder(w http.ResponseWriter, r *http.Request) {
 
 	newOrder, err := h.service.UpdateStatus(r.Context(), id, input.Status)
 	if err != nil {
+		if contextError(w, r) {
+			return
+		}
 		if errors.Is(err, order.ErrOrderNotFound) {
 			writeJSON(w, http.StatusNotFound, errorResponse{
 				Error: "order not found",
@@ -251,6 +277,9 @@ func (h *Handler) getOrderHistory(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.service.History(r.Context(), id)
 	if err != nil {
+		if contextError(w, r) {
+			return
+		}
 		if errors.Is(err, order.ErrOrderNotFound) {
 			writeJSON(w, http.StatusNotFound, errorResponse{
 				Error: "order not found",

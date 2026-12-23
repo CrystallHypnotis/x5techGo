@@ -50,10 +50,17 @@ func (r *blankRepository) List(_ context.Context) ([]order.Order, error) {
 	return itemsCopy, nil
 }
 
-func (r *blankRepository) Update(_ context.Context, value order.Order) (order.Order, error) {
-	for index, _ := range r.items {
-		if r.items[index].ID == value.ID {
-			r.items[index] = value
+func (r *blankRepository) Update(_ context.Context, id int64, status order.Status) (order.Order, error) {
+	for index := range r.items {
+		if r.items[index].ID == id {
+			if err := order.ValidateStatusTransition(r.items[index].Status, status); err != nil {
+				return order.Order{}, err
+			}
+			r.items[index].Status = status
+			r.items[index].History = append(r.items[index].History, order.StatusChange{
+				Status:    status,
+				ChangedAt: time.Now(),
+			})
 			return r.items[index], nil
 		}
 	}

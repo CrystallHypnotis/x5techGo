@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"example.com/order-service/internal/order"
 )
@@ -211,25 +212,62 @@ func (r *OrderRepository) List(ctx context.Context) ([]order.Order, error) {
 	return result, nil
 }
 
-func (r *OrderRepository) Update(ctx context.Context, value order.Order) (order.Order, error) {
+func (r *OrderRepository) Update(ctx context.Context, id int64, status order.Status) (order.Order, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return order.Order{}, fmt.Errorf("Begin update order transaction: %w", err)
+	}
+	defer tx.Rollback()
+
+	var value order.Order
+	var historyJSON []byte
+	const selectQuery = `
+		SELECT id, total_price, status, history, created_at
+		FROM orders
+		WHERE id = $1
+		FOR UPDATE
+	`
+	if err := tx.QueryRowContext(ctx, selectQuery, id).Scan(
+		&value.ID,
+		&value.TotalPrice,
+		&value.Status,
+		&historyJSON,
+		&value.CreatedAt,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return order.Order{}, order.ErrOrderNotFound
+		}
+		return order.Order{}, fmt.Errorf("read order before update: %w", err)
+	}
+
+	if err := order.ValidateStatusTransition(value.Status, status); err != nil {
+		return order.Order{}, err
+	}
+	if err := json.Unmarshal(historyJSON, &value.History); err != nil {
+		return order.Order{}, fmt.Errorf("Decode order history: %w", err)
+	}
+
+	value.Status = status
+	value.History = append(value.History, order.StatusChange{
+		Status:    status,
+		ChangedAt: time.Now(),
+	})
 	history, err := json.Marshal(value.History)
 	if err != nil {
 		return order.Order{}, fmt.Errorf("encode order history: %w", err)
 	}
 
-	const query = `
-		UPDATE orders SET status = $2, history = $3::jsonb WHERE id = $1
+	const updateQuery = `
+		UPDATE orders
+		SET status = $2, history = $3::jsonb
+		WHERE id = $1
 	`
-	result, err := r.db.ExecContext(ctx, query, value.ID, value.Status, string(history))
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, updateQuery, id, status, string(history)); err != nil {
 		return order.Order{}, fmt.Errorf("update order: %w", err)
 	}
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return order.Order{}, fmt.Errorf("get update result: %w", err)
-	}
-	if rowsAffected == 0 {
-		return order.Order{}, order.ErrOrderNotFound
+
+	if err := tx.Commit(); err != nil {
+		return order.Order{}, fmt.Errorf("commit order update: %w", err)
 	}
 	return value, nil
 }

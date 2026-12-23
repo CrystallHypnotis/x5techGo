@@ -1,7 +1,7 @@
 -- +goose Up
 CREATE TABLE orders (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    total_price BIGINT NOT NULL CHECK (total_price >= 0),
+    total_price BIGINT NOT NULL CHECK (total_price > 0),
     status TEXT NOT NULL CHECK (status IN ('new', 'processing', 'completed', 'cancelled')),
     history JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
