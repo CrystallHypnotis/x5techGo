@@ -18,12 +18,18 @@ func calcTotalSum(items []order.Item) int64 {
 	return sum
 }
 
-type OrderService struct {
-	repository order.Repository
+type Notifier interface {
+	Enqueue(ctx context.Context, value order.Order) error
 }
 
-func NewOrderService(repository order.Repository) *OrderService {
-	return &OrderService{repository: repository}
+type OrderService struct {
+	repository order.Repository
+	notifier   Notifier
+}
+
+func NewOrderService(repository order.Repository, notifier Notifier) *OrderService {
+	service := &OrderService{repository: repository, notifier: notifier}
+	return service
 }
 
 func (s *OrderService) Create(ctx context.Context, input order.CreateOrderInput) (order.Order, error) {
@@ -53,7 +59,10 @@ func (s *OrderService) Create(ctx context.Context, input order.CreateOrderInput)
 	if err != nil {
 		return order.Order{}, err
 	}
-	return newOrder, err
+	if err := s.notifier.Enqueue(ctx, newOrder); err != nil {
+		return newOrder, err
+	}
+	return newOrder, nil
 }
 
 func (s *OrderService) GetByID(ctx context.Context, id int64) (order.Order, error) {

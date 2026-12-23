@@ -28,6 +28,16 @@ type blankRepository struct {
 	nextID int64
 }
 
+type recordingNotifier struct {
+	enqueued []order.Order
+	err      error
+}
+
+func (n *recordingNotifier) Enqueue(_ context.Context, value order.Order) error {
+	n.enqueued = append(n.enqueued, value)
+	return n.err
+}
+
 func (r *blankRepository) Create(_ context.Context, value order.Order) (order.Order, error) {
 	value.ID = r.nextID
 	r.nextID++
@@ -160,7 +170,7 @@ func TestCreate(tt *testing.T) {
 	for _, subTest := range tests {
 		tt.Run(subTest.name, func(t *testing.T) {
 			t.Parallel()
-			srvc := service.NewOrderService(&blankRepository{nextID: 1})
+			srvc := service.NewOrderService(&blankRepository{nextID: 1}, &recordingNotifier{})
 
 			result, err := srvc.Create(subTest.context, subTest.input)
 
@@ -218,7 +228,7 @@ func TestGetByID(tt *testing.T) {
 				items:  []order.Order{stored},
 				nextID: 2,
 			}
-			srvc := service.NewOrderService(repository)
+			srvc := service.NewOrderService(repository, &recordingNotifier{})
 			result, err := srvc.GetByID(context.Background(), subTest.id)
 
 			assert.ErrorIs(t, err, subTest.expectedErr)
@@ -277,7 +287,7 @@ func TestList(tt *testing.T) {
 				items:  subTest.items,
 				nextID: 1,
 			}
-			srvc := service.NewOrderService(repository)
+			srvc := service.NewOrderService(repository, &recordingNotifier{})
 			result, err := srvc.List(context.Background())
 
 			assert.ErrorIs(t, err, subTest.expectedErr)
@@ -406,7 +416,7 @@ func TestUpdateStatus(tt *testing.T) {
 				},
 				nextID: 5,
 			}
-			srvc := service.NewOrderService(repository)
+			srvc := service.NewOrderService(repository, &recordingNotifier{})
 			result, err := srvc.UpdateStatus(context.Background(), subTest.id, subTest.status)
 
 			assert.ErrorIs(t, err, subTest.expectedErr)
@@ -464,7 +474,7 @@ func TestHistory(tt *testing.T) {
 				items:  []order.Order{stored},
 				nextID: 2,
 			}
-			srvc := service.NewOrderService(repository)
+			srvc := service.NewOrderService(repository, &recordingNotifier{})
 			result, err := srvc.History(context.Background(), subTest.id)
 
 			assert.ErrorIs(t, err, subTest.expectedErr)
